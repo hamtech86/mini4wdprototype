@@ -29,6 +29,7 @@ jobs:
         run: |
           arduino-cli core update-index
           arduino-cli core install arduino:avr
-          arduino-cli lib install "Adafruit INA3221"
+          arduino-cli lib install "Adafruit BusIO"
+          arduino-cli lib install "Adafruit INA3221 Library"
       - name: Compile Battery discharge firmware for Arduino Uno
         run: arduino-cli compile --fqbn arduino:avr:uno 2ch5Abattery/2ch5Abattery.ino
