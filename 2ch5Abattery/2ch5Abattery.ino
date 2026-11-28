@@ -1,6 +1,7 @@
 #include <Wire.h>
 #include <Adafruit_INA3221.h>
 #include <math.h>
+#include "BatteryDischargeTimer.h"
 
 Adafruit_INA3221 ina;
 
@@ -49,7 +50,8 @@ Channel ch2;
 // Unsigned subtraction keeps the calculation safe across millis() rollover.
 unsigned long getElapsedMs(const Channel &ch)
 {
-    return ch.running ? millis() - ch.startTime : ch.elapsedMs;
+    return battery_timer::elapsed(
+        ch.running, ch.startTime, ch.elapsedMs, millis());
 }
 
 //==================================================
@@ -133,15 +135,13 @@ void updateChannel(Channel &ch)
     {
         if (voltage <= VOLTAGE_CUTOFF)
         {
-            ch.elapsedMs = elapsed;
-            ch.running = false;
-            ch.stopReason = 1;
+            battery_timer::finish(
+                ch.running, ch.stopReason, ch.elapsedMs, elapsed, 1);
         }
         else if (elapsed >= TIMEOUT_SEC * 1000UL)
         {
-            ch.elapsedMs = elapsed;
-            ch.running = false;
-            ch.stopReason = 2;
+            battery_timer::finish(
+                ch.running, ch.stopReason, ch.elapsedMs, elapsed, 2);
         }
 
         if (ch.running)
@@ -233,23 +233,16 @@ void sendData(Channel &ch, const char *name)
 
 void startChannel(Channel &ch)
 {
-    ch.running = true;
-    ch.stopReason = 0;
+    battery_timer::start(
+        ch.running, ch.stopReason, ch.startTime, ch.elapsedMs, millis());
     ch.pwmValue = 0;
-    ch.elapsedMs = 0;
-    ch.startTime = millis();
 }
 
 void stopChannel(Channel &ch)
 {
-    if (ch.running)
-    {
-        ch.elapsedMs = millis() - ch.startTime;
-        ch.stopReason = 3;
-    }
-
     // Preserve COMPLETE/TIMEOUT when STOP is repeated after automatic stop.
-    ch.running = false;
+    battery_timer::stop(
+        ch.running, ch.stopReason, ch.startTime, ch.elapsedMs, millis());
     ch.pwmValue = 0;
 
     // Apply the output-off command immediately rather than waiting for
