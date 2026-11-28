@@ -1,0 +1,34 @@
+name: Battery discharge timer verification
+
+on:
+  push:
+    branches:
+      - fix/battery-discharge-timer-freeze-20261116
+  pull_request:
+    paths:
+      - "2ch5Abattery/**"
+      - ".github/workflows/battery-discharge-timer.yml"
+      - "tests/battery_discharge_timer_test.cpp"
+
+jobs:
+  native-state-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native C++11 state tests
+        run: g++ -std=c++11 -Wall -Wextra -Werror -pedantic tests/battery_discharge_timer_test.cpp -o /tmp/battery-discharge-timer-test
+      - name: Run timer state tests
+        run: /tmp/battery-discharge-timer-test
+
+  arduino-uno-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install Arduino AVR core and INA3221 library
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install "Adafruit INA3221"
+      - name: Compile Battery discharge firmware for Arduino Uno
+        run: arduino-cli compile --fqbn arduino:avr:uno 2ch5Abattery/2ch5Abattery.ino
