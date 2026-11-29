@@ -1,6 +1,7 @@
 #include <Wire.h>
 #include <Adafruit_INA3221.h>
 #include <math.h>
+#include "BatteryDischargeTimer.h"
 
 Adafruit_INA3221 ina;
 
@@ -35,10 +36,23 @@ struct Channel
     int stopReason;
 
     unsigned long startTime;
+    unsigned long elapsedMs;
 };
 
 Channel ch1;
 Channel ch2;
+
+//==================================================
+// ELAPSED TIME
+//==================================================
+
+// The discharge clock advances only while the channel is RUNNING.
+// Unsigned subtraction keeps the calculation safe across millis() rollover.
+unsigned long getElapsedMs(const Channel &ch)
+{
+    return battery_timer::elapsed(
+        ch.running, ch.startTime, ch.elapsedMs, millis());
+}
 
 //==================================================
 // VOLTAGE
@@ -114,21 +128,20 @@ void updateChannel(Channel &ch)
     float current =
         readCurrent(ch.inaChannel);
 
-    float elapsed =
-        (millis() - ch.startTime) / 1000.0f;
+    unsigned long elapsed =
+        getElapsedMs(ch);
 
     if (ch.running)
     {
         if (voltage <= VOLTAGE_CUTOFF)
         {
-            ch.running = false;
-            ch.stopReason = 1;
+            battery_timer::finish(
+                ch.running, ch.stopReason, ch.elapsedMs, elapsed, 1);
         }
-
-        if (elapsed >= TIMEOUT_SEC)
+        else if (elapsed >= TIMEOUT_SEC * 1000UL)
         {
-            ch.running = false;
-            ch.stopReason = 2;
+            battery_timer::finish(
+                ch.running, ch.stopReason, ch.elapsedMs, elapsed, 2);
         }
 
         if (ch.running)
@@ -190,7 +203,7 @@ void sendData(Channel &ch, const char *name)
         ina.getShuntVoltage(ch.inaChannel);
 
     unsigned long elapsed =
-        millis() - ch.startTime;
+        getElapsedMs(ch);
 
     Serial.print("DEBUG,");
     Serial.print(name);
@@ -214,23 +227,27 @@ void sendData(Channel &ch, const char *name)
     Serial.println(getState(ch));
 }
 
-
 //==================================================
 // COMMANDS
 //==================================================
 
 void startChannel(Channel &ch)
 {
-    ch.running = true;
-    ch.stopReason = 0;
+    battery_timer::start(
+        ch.running, ch.stopReason, ch.startTime, ch.elapsedMs, millis());
     ch.pwmValue = 0;
-    ch.startTime = millis();
 }
 
 void stopChannel(Channel &ch)
 {
-    ch.running = false;
+    // Preserve COMPLETE/TIMEOUT when STOP is repeated after automatic stop.
+    battery_timer::stop(
+        ch.running, ch.stopReason, ch.startTime, ch.elapsedMs, millis());
     ch.pwmValue = 0;
+
+    // Apply the output-off command immediately rather than waiting for
+    // the next channel update pass.
+    analogWrite(ch.pwmPin, 0);
 }
 
 void processCommand(String cmd)
@@ -316,6 +333,15 @@ void setup()
 
     ch1.pwmValue = 0;
     ch2.pwmValue = 0;
+
+    ch1.stopReason = 0;
+    ch2.stopReason = 0;
+
+    ch1.startTime = 0;
+    ch2.startTime = 0;
+
+    ch1.elapsedMs = 0;
+    ch2.elapsedMs = 0;
 
     pinMode(ch1.pwmPin, OUTPUT);
     pinMode(ch2.pwmPin, OUTPUT);
